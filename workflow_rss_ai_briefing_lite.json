@@ -1,0 +1,103 @@
+{
+  "name": "05 - Multi-Source RSS to AI Executive Briefing & Social Thread Draft",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Workflow 05: Multi-RSS to AI Executive Briefing\nPulls 3+ industry RSS feeds daily, deduplicates previously seen URLs, generates a crisp 5-bullet briefing + 2 social post hooks via LLM, and delivers directly to Slack/Discord/Email.",
+        "height": 170,
+        "width": 500
+      },
+      "id": "note-05",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "days", "daysInterval": 1 }]
+        }
+      },
+      "id": "trigger-05",
+      "name": "Daily Morning 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { feedUrl: 'https://hnrss.org/frontpage?points=120' } },\n  { json: { feedUrl: 'https://blog.cloudflare.com/rss/' } }\n];"
+      },
+      "id": "feeds-05",
+      "name": "RSS Feed List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 380]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.feedUrl }}"
+      },
+      "id": "read-rss-05",
+      "name": "Read RSS Feeds",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [650, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const state = $getWorkflowStaticData('global');\nstate.seenUrls = state.seenUrls || {};\nconst fresh = [];\nfor (const item of $input.all()) {\n  const link = item.json.link || item.json.guid;\n  if (!link || state.seenUrls[link]) continue;\n  state.seenUrls[link] = Date.now();\n  fresh.push(`- ${item.json.title} (${link})`);\n}\nif (!fresh.length) return [];\nreturn [{ json: { count: fresh.length, itemsText: fresh.slice(0, 20).join('\\n') } }];"
+      },
+      "id": "dedup-05",
+      "name": "Filter Unseen Stories",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [890, 380]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'system', content: 'Produce: (A) Top 5 Signal Takeaways with URLs, and (B) 2 concise, non-hype LinkedIn/X post angles.' }, { role: 'user', content: $json.itemsText }] }) }}"
+      },
+      "id": "draft-05",
+      "name": "Draft AI Briefing & Post Hooks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 380]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_OR_DISCORD_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'Daily AI Intelligence Briefing:\\n\\n' + ($json.choices?.[0]?.message?.content || '') }) }}"
+      },
+      "id": "deliver-05",
+      "name": "Deliver Briefing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1390, 380]
+    }
+  ],
+  "connections": {
+    "Daily Morning 08:00": { "main": [[{ "node": "RSS Feed List", "type": "main", "index": 0 }]] },
+    "RSS Feed List": { "main": [[{ "node": "Read RSS Feeds", "type": "main", "index": 0 }]] },
+    "Read RSS Feeds": { "main": [[{ "node": "Filter Unseen Stories", "type": "main", "index": 0 }]] },
+    "Filter Unseen Stories": { "main": [[{ "node": "Draft AI Briefing & Post Hooks", "type": "main", "index": 0 }]] },
+    "Draft AI Briefing & Post Hooks": { "main": [[{ "node": "Deliver Briefing", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "templateCredsSetupCompleted": false }
+}
